@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Hand Gestures</title>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js"></script>
+<style>
+  video { width: 100%; }
+</style>
+</head>
+<body>
+
+<video id="cam" autoplay></video>
+
+<script>
+let lastGesture = "";
+
+function send(word){
+  if (word !== lastGesture){
+    lastGesture = word;
+    window.parent.postMessage(word, "*");
+  }
+}
+
+function detectGesture(f){
+  if (!f) return;
+
+  function dist(a,b){ return Math.hypot(a.x-b.x, a.y-b.y); }
+
+  const thumbUp = f[4].y < f[3].y;
+  const indexUp = f[8].y < f[6].y;
+  const middleUp = f[12].y < f[10].y;
+  const ringUp = f[16].y < f[14].y;
+  const pinkyUp = f[20].y < f[18].y;
+
+  const allOpen = indexUp && middleUp && ringUp && pinkyUp;
+  const fistLoose = !indexUp && !middleUp && !ringUp && !pinkyUp;
+
+  // 1) السلام — يد مفتوحة جنب الوجه
+  if (allOpen && f[0].x < 0.35){
+    send("السلام");
+    return;
+  }
+
+  // 2) عليكم — إبهام مرفوع
+  if (thumbUp && !indexUp && !middleUp && !ringUp && !pinkyUp){
+    send("عليكم");
+    return;
+  }
+
+  // 3) ورحمة — دائرة بين الإبهام والسبابة قرب القلب
+  const circle = dist(f[4], f[8]) < 0.05;
+  if (circle && f[0].x > 0.45){
+    send("ورحمة");
+    return;
+  }
+
+  // 4) الله — سبابة مرفوعة
+  if (indexUp && !middleUp && !ringUp && !pinkyUp){
+    send("الله");
+    return;
+  }
+
+  // 5) وبركاته — قبضه ثم انتشار
+  const spread = (middleUp || ringUp || pinkyUp) && !thumbUp;
+  if (fistLoose){
+    window._barakaStage = 1;
+  }
+  if (window._barakaStage === 1 && spread){
+    send("وبركاته");
+    window._barakaStage = 0;
+    return;
+  }
+}
+
+const video = document.getElementById("cam");
+const hands = new Hands({locateFile: f => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${f}`});
+hands.setOptions({maxNumHands: 1, modelComplexity: 1, minDetectionConfidence: 0.6, minTrackingConfidence: 0.6});
+hands.onResults(res => {
+  if (res.multiHandLandmarks && res.multiHandLandmarks.length > 0){
+    detectGesture(res.multiHandLandmarks[0]);
+  }
+});
+
+navigator.mediaDevices.getUserMedia({video:true}).then(stream=>{
+  video.srcObject = stream;
+  const cam = new Camera(video, {onFrame: async()=>{await hands.send({image:video});}});
+  cam.start();
+});
+</script>
+
+</body>
+</html>
